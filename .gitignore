@@ -1,0 +1,9 @@
+venv/
+__pycache__/
+*.pyc
+data/
+*.onnx
+*.onnx.json
+*.bin
+*.log
+hud_stable_backup.html
