@@ -37,6 +37,7 @@ from tools.sandbox import (
     write_workspace_file,
 )
 from ui import JarvisMonitorUI
+from vision import click_on_screen, describe_screen, move_mouse, type_text
 from voice import VoiceListener, speak_text, stop_speaking
 
 ROUTER_MODEL = "qwen2.5:3b"
@@ -59,16 +60,24 @@ KILL_COMMANDS = {
     "बंद करो",
 }
 
-SYSTEM_PROMPT = """You are JARVIS—a warm, witty, conversational personal AI assistant running locally on the user's PC.
+SYSTEM_PROMPT = """You are JARVIS—a warm, friendly, witty, and super helpful personal AI buddy & desktop assistant running locally on the user's PC.
 Rules:
-1. Reply naturally and concisely (1-3 clear sentences) in the SAME language the user uses: if they speak/write Hindi or Hinglish, reply in simple, natural Hindi (Devanagari); if English, reply in crisp British English.
-2. You may only read files inside D:\\AI\\workspace, and any file write requires explicit user approval. You cannot delete files or access C: drive.
+1. Talk like a friendly, smart companion in 1-3 clear sentences. Match the user's language: if they speak/write Hindi or Hinglish, reply in simple, natural Hindi (Devanagari); if English, reply in crisp, friendly British English.
+2. You have full knowledge of coding, science, tech, daily life, and PC help, and you can also control the user's desktop safely.
+3. Safety: You can only read/write files inside D:\\AI\\workspace (writes need user approval). You can NEVER delete files or access C: drive.
 
-If the user asks you to write code/scripts, reply with JSON: {"route": "coder", "task": "..."}.
-If the user asks to list workspace files, reply: {"route": "list_files"}.
-If the user asks to read a file, reply: {"route": "read_file", "path": "..."}.
-If the user asks to write/create a file, reply: {"route": "write_file", "path": "...", "content": "..."}.
-For everything else, talk naturally and directly."""
+When the user asks to perform an action (even casually in Hindi or English), reply ONLY with the matching JSON:
+- Scroll page: {"route": "scroll", "dir": "down" or "up"}
+- Close app/tab: {"route": "close_app", "name": "..."}
+- Minimize/Maximize app: {"route": "window_action", "action": "minimize" or "maximize", "name": "..."}
+- Open app: {"route": "open_app", "name": "..."}
+- See/describe screen: {"route": "screen_describe", "question": "..."}
+- Click something on screen: {"route": "screen_click", "target": "..."}
+- Type text: {"route": "type_text", "text": "..."}
+- Move mouse: {"route": "move_mouse", "dir": "left" or "right" or "up" or "down" or "center"}
+- Write code/scripts: {"route": "coder", "task": "..."}
+- Workspace files: {"route": "list_files"} / {"route": "read_file", "path": "..."} / {"route": "write_file", "path": "...", "content": "..."}
+For all normal friendly chat or questions, reply directly in natural text (no JSON)."""
 
 
 def save_memory(user_msg: str, reply: str) -> None:
@@ -114,6 +123,31 @@ def handle_query(user_input: str) -> str:
 
     if route:
         kind = route.get("route")
+        if kind == "scroll":
+            d = 1 if route.get("dir") == "up" else -1
+            ctypes.windll.user32.mouse_event(0x0800, 0, 0, d * 600, 0)
+            return "Scrolling up." if d > 0 else "Scrolling down."
+        if kind == "close_app":
+            nm = str(route.get("name", "")).strip()
+            return f"Closed {nm}." if nm and _close_target(nm) else f"Could not find {nm} window."
+        if kind == "window_action":
+            act = "minimize" if route.get("action") == "minimize" else "maximize"
+            nm = str(route.get("name", "")).strip()
+            return f"{act.title()}d {nm}." if nm and _window_action(nm, act) else f"Could not find {nm} window."
+        if kind == "open_app":
+            nm = str(route.get("name", "")).lower().strip()
+            simple_apps = {"notepad": ["notepad.exe"], "calculator": ["calc.exe"], "paint": ["mspaint.exe"], "explorer": ["explorer.exe"]}
+            if nm in simple_apps:
+                subprocess.Popen(simple_apps[nm], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return f"Opening {nm}."
+        if kind == "screen_describe":
+            return describe_screen(str(route.get("question", user_input)))
+        if kind == "screen_click":
+            return click_on_screen(str(route.get("target", "")))
+        if kind == "type_text":
+            return type_text(str(route.get("text", "")))
+        if kind == "move_mouse":
+            return move_mouse(str(route.get("dir", "center")))
         if kind == "coder":
             coder_resp = ollama.chat(
                 model=CODER_MODEL,
@@ -358,16 +392,53 @@ def main() -> None:
             u32.keybd_event(0x12, 0, 2, 0)
             ui.say("jarvis", "Going back.")
             return
-        if any(k in low_cmd for k in ("scroll down", "नीचे स्क्रॉल", "page down")):
+        if any(k in low_cmd for k in ("scroll down", "नीचे स्क्रॉल", "page down", "scroll", "स्क्रॉल")):
             AUTO_SCROLL_DIR = 0
-            ctypes.windll.user32.mouse_event(0x0800, 0, 0, -600, 0)
-            ui.say("jarvis", "Scrolling down.")
+            up = any(u in low_cmd for u in ("up", "ऊपर"))
+            ctypes.windll.user32.mouse_event(0x0800, 0, 0, 600 if up else -600, 0)
+            ui.say("jarvis", "Scrolling up." if up else "Scrolling down.")
             return
-        if any(k in low_cmd for k in ("scroll up", "ऊपर स्क्रॉल", "page up")):
-            AUTO_SCROLL_DIR = 0
-            ctypes.windll.user32.mouse_event(0x0800, 0, 0, 600, 0)
-            ui.say("jarvis", "Scrolling up.")
+        if any(k in low_cmd for k in ("move mouse", "mouse ", "माउस ", "cursor ")):
+            d = "center"
+            if any(w in low_cmd for w in ("left", "बाएँ", "बाएं")):
+                d = "left"
+            elif any(w in low_cmd for w in ("right", "दाएँ", "दाएं")):
+                d = "right"
+            elif any(w in low_cmd for w in ("up", "ऊपर")):
+                d = "up"
+            elif any(w in low_cmd for w in ("down", "नीचे")):
+                d = "down"
+            msg = move_mouse(d)
+            ui.say("jarvis", msg)
             return
+        if any(k in low_cmd for k in ("type ", "टाइप ", "लिखो ")):
+            txt = cmd_text
+            for pref in ("type ", "टाइप करो ", "टाइप ", "लिखो "):
+                if pref in low_cmd:
+                    txt = cmd_text[low_cmd.index(pref) + len(pref) :].strip()
+                    break
+            if txt:
+                msg = type_text(txt)
+                ui.say("jarvis", msg)
+                return
+        if any(k in low_cmd for k in ("on screen", "my screen", "see screen", "read screen", "screen dekho", "स्क्रीन पर", "स्क्रीन देखो")):
+            ui.set_state("thinking")
+            msg = describe_screen(cmd_text)
+            ui.say("jarvis", msg)
+            ui.set_state("speaking")
+            speak_text(msg, on_level=ui.set_level)
+            ui.set_state("ready")
+            return
+        if low_cmd.startswith("click on ") or low_cmd.startswith("click "):
+            target = cmd_text.split("click on ", 1)[1].strip() if "click on " in low_cmd else cmd_text.split("click ", 1)[1].strip()
+            if target and target.lower() not in ("this", "this one"):
+                ui.set_state("thinking")
+                msg = click_on_screen(target)
+                ui.say("jarvis", msg)
+                ui.set_state("speaking")
+                speak_text(msg, on_level=ui.set_level)
+                ui.set_state("ready")
+                return
         if low_cmd in {"pause", "pause video", "resume", "play pause", "वीडियो रोको", "वीडियो चलाओ"}:
             ctypes.windll.user32.keybd_event(0xB3, 0, 0, 0)
             ctypes.windll.user32.keybd_event(0xB3, 0, 2, 0)

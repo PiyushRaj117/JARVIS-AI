@@ -68,7 +68,7 @@ D:\AI\jarvis\
 
 - **Python:** 3.12+ (isolated venv at `D:\AI\jarvis\venv`)
 - **Packages:** `ollama`, `psutil`, `piper-tts`, `sounddevice`, `soundfile`, `faster-whisper`, `pywebview`, `numpy`, `scipy`
-- **Local Ollama Models (`D:\AI\models`):** `qwen2.5:3b`, `qwen2.5-coder:3b`, `nomic-embed-text`
+- **Local Ollama Models (`D:\AI\models`):** `qwen2.5:3b`, `qwen2.5-coder:3b`, `qwen2.5vl:3b` (Screen Vision), `nomic-embed-text`
 - **Local Whisper (`D:\AI\models\whisper`):** `small`
 - **Local Piper Voices (`D:\AI\models\piper`):** `en_GB-alan-medium.onnx`, `hi_IN-pratham-medium.onnx`
 
